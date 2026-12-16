@@ -43,6 +43,8 @@ Qui a publié peut **modifier** son annonce tant que personne n'a répondu&#8239
 
 ### Le cercle
 
+**Revenir depuis un autre téléphone.** En entrant, chacun peut choisir un mot secret (6 caractères au moins, facultatif). Avec le lien du cercle, son prénom et ce mot, on retrouve sa place, ses annonces comprises ; l'ancien téléphone perd alors la sienne. Le serveur ne garde qu'une empreinte du mot, et dix essais ratés par heure bloquent le cercle pour l'heure. La personne qui gère le cercle voit qui a un mot secret, jamais le mot lui-même, et peut l'effacer en cas d'oubli. Les membres ne se voient toujours pas entre eux.
+
 - **On entre tout de suite**, sans attendre l'accord de personne. Mais pour voir les annonces, il faut avoir donné son prénom&#8239;: personne ne lit le cercle sans y apparaître.
 - **Chaque lien d'invitation porte la signature de qui l'envoie.** La personne qui gère le cercle sait ainsi par qui chacun est arrivé.
 - **Seule la personne qui gère le cercle voit qui en fait partie.** Les membres ne voient pas la liste des autres, seulement les prénoms sur les annonces et les réponses.

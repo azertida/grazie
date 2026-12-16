@@ -33,6 +33,9 @@ const SENS = ['don', 'demande'];
 const CATEGORIES = ['l', 'v', 'o'];          // livres, vêtements, autre
 const DUREE_JOURS = 90;                       // une annonce oubliée s'efface après 90 jours
 const MAX_PRENOM = 20;
+const MIN_MOT_SECRET = 6;
+const MAX_MOT_SECRET = 60;
+const MAX_ESSAIS_PAR_HEURE = 10;        // essais de mot secret ratés, par cercle
 const MAX_TITRE = 60;
 const MAX_MOT = 140;
 const MAX_NOM_CERCLE = 40;
@@ -208,6 +211,11 @@ function base(): PDO {
     // Version 2.5 : une annonce peut être modifiée ; « version » change l'adresse de la photo pour que les téléphones ne gardent pas l'ancienne.
     if (!in_array('version', $cols, true))    $db->exec('ALTER TABLE annonces ADD COLUMN version INTEGER NOT NULL DEFAULT 0');
 
+    // Version 2.6 : un mot secret facultatif, pour revenir dans le cercle depuis un autre téléphone.
+    $cm = array_column($db->query('PRAGMA table_info(membres)')->fetchAll(), 'name');
+    if (!in_array('mot_hash', $cm, true)) $db->exec('ALTER TABLE membres ADD COLUMN mot_hash TEXT NOT NULL DEFAULT \'\'');
+    $db->exec('CREATE TABLE IF NOT EXISTS essais (cercle TEXT NOT NULL, quand INTEGER NOT NULL)');
+
     // Effacement automatique des annonces oubliées, photos comprises.
     $st = $db->prepare('SELECT id FROM annonces WHERE cree < ? AND photo = 1');
     $st->execute([il_y_a(DUREE_JOURS)]);
@@ -246,6 +254,23 @@ function effacer_membre(PDO $db, string $cercle, string $id): void {
     $db->prepare('UPDATE annonces SET rep_prenom = \'\', rep_hash = \'\', rep_date = \'\', rep_membre = \'\' WHERE cercle = ? AND rep_membre = ?')
        ->execute([$cercle, $id]);
     $db->prepare('DELETE FROM membres WHERE cercle = ? AND id = ?')->execute([$cercle, $id]);
+}
+
+/* Le prénom tel qu'on le compare : sans majuscules ni espaces autour. */
+function prenom_cle(string $p): string { return mb_strtolower(trim($p)); }
+
+function mot_secret_valide($valeur): string {
+    $m = (string)($valeur ?? '');
+    if (mb_strlen($m) < MIN_MOT_SECRET) erreur('Le mot secret doit faire au moins ' . MIN_MOT_SECRET . ' caractères');
+    if (mb_strlen($m) > MAX_MOT_SECRET) erreur('Mot secret trop long');
+    return $m;
+}
+
+/* Les membres du cercle qui portent ce prénom et ont un mot secret. */
+function membres_au_prenom(PDO $db, string $cercle, string $prenom): array {
+    $st = $db->prepare('SELECT id, prenom, mot_hash FROM membres WHERE cercle = ? AND mot_hash <> \'\'');
+    $st->execute([$cercle]);
+    return array_values(array_filter($st->fetchAll(), fn($m) => prenom_cle($m['prenom']) === prenom_cle($prenom)));
 }
 
 function annonce(PDO $db, string $cercle, $id): array {
@@ -332,6 +357,26 @@ try {
         repondre(['id' => $id, 'jeton' => $jeton]);
     }
 
+    /* ----- Revenir dans le cercle depuis un autre téléphone : prénom + mot secret ----- */
+    if ($action === 'revenir') {
+        $db->prepare('DELETE FROM essais WHERE quand < ?')->execute([time() - 3600]);
+        $st = $db->prepare('SELECT COUNT(*) FROM essais WHERE cercle = ?');
+        $st->execute([$code]);
+        if ((int)$st->fetchColumn() >= MAX_ESSAIS_PAR_HEURE) erreur('Trop d\'essais. Réessaie dans une heure.', 429);
+        $prenom = prenom_valide($entree['prenom'] ?? '');
+        $mot = (string)($entree['mot'] ?? '');
+        foreach (membres_au_prenom($db, $code, $prenom) as $m) {
+            if (password_verify($mot, $m['mot_hash'])) {
+                // Nouveau jeton : l'ancien téléphone perd sa place, celui-ci la reprend.
+                $jeton = aleatoire(16);
+                $db->prepare('UPDATE membres SET jeton_hash = ? WHERE id = ?')->execute([empreinte($jeton), $m['id']]);
+                repondre(['id' => $m['id'], 'jeton' => $jeton, 'prenom' => $m['prenom'], 'nom' => $cer['nom']]);
+            }
+        }
+        $db->prepare('INSERT INTO essais (cercle, quand) VALUES (?, ?)')->execute([$code, time()]);
+        erreur('Prénom ou mot secret inconnu dans ce cercle', 403);
+    }
+
     /* Toutes les autres actions demandent d'être membre (la clé de gestion seule suffit pour la liste des membres). */
     $moi = null;
     if (!($action === 'membres' && est_admin($cer, $cle_admin))) {
@@ -343,11 +388,11 @@ try {
         /* ----- Qui est dans le cercle (gestion seulement) ----- */
         case 'membres':
             if (!est_admin($cer, $cle_admin)) erreur('Réservé à la personne qui gère le cercle', 403);
-            $st = $db->prepare('SELECT m.id, m.prenom, m.arrivee, m.parrain, p.prenom AS parrain_prenom
+            $st = $db->prepare('SELECT m.id, m.prenom, m.arrivee, m.parrain, p.prenom AS parrain_prenom, (m.mot_hash <> \'\') AS a_mot
                                 FROM membres m LEFT JOIN membres p ON p.id = m.parrain AND p.cercle = m.cercle
                                 WHERE m.cercle = ? ORDER BY m.arrivee DESC, m.rowid DESC');
             $st->execute([$code]);
-            repondre(['membres' => $st->fetchAll()]);
+            repondre(['membres' => array_map(function ($m) { $m['a_mot'] = (bool)$m['a_mot']; return $m; }, $st->fetchAll())]);
 
         /* ----- Retirer quelqu'un du cercle (gestion) ----- */
         case 'retirer_membre':
@@ -360,6 +405,22 @@ try {
         /* ----- Quitter le cercle ----- */
         case 'quitter':
             effacer_membre($db, $code, $moi['id']);
+            repondre(['ok' => true]);
+
+        /* ----- Choisir ou changer son mot secret ----- */
+        case 'mon_mot':
+            $mot = mot_secret_valide($entree['mot'] ?? '');
+            // Deux membres au même prénom ne peuvent pas avoir le même mot : on ne saurait plus qui revient.
+            foreach (membres_au_prenom($db, $code, $moi['prenom']) as $m) {
+                if ($m['id'] !== $moi['id'] && password_verify($mot, $m['mot_hash'])) erreur('Choisis un autre mot secret');
+            }
+            $db->prepare('UPDATE membres SET mot_hash = ? WHERE id = ?')->execute([password_hash($mot, PASSWORD_DEFAULT), $moi['id']]);
+            repondre(['ok' => true]);
+
+        /* ----- Effacer le mot secret de quelqu'un qui l'a oublié (gestion) : la gestion ne le voit jamais ----- */
+        case 'effacer_mot':
+            if (!est_admin($cer, $cle_admin)) erreur('Réservé à la personne qui gère le cercle', 403);
+            $db->prepare('UPDATE membres SET mot_hash = \'\' WHERE cercle = ? AND id = ?')->execute([$code, (string)($entree['id'] ?? '')]);
             repondre(['ok' => true]);
 
         /* ----- Changer son prénom ----- */
@@ -381,7 +442,7 @@ try {
                 unset($a['membre'], $a['rep_membre']);
                 return $a;
             }, $st->fetchAll());
-            $rep = ['nom' => $cer['nom'], 'annonces' => $annonces, 'duree' => DUREE_JOURS];
+            $rep = ['nom' => $cer['nom'], 'annonces' => $annonces, 'duree' => DUREE_JOURS, 'mon_mot' => $moi['mot_hash'] !== ''];
             if (est_admin($cer, $cle_admin)) $rep['admin'] = true;
             repondre($rep);
 

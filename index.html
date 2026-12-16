@@ -142,7 +142,7 @@
 
   /* ================= Réglages ================= */
   const API = 'https://azertida.alwaysdata.net/grazie/api.php';
-  const VERSION = '2.5.0';
+  const VERSION = '2.6.0';
   const P = 'grazie2.';            // préfixe du stockage local (distinct de la v1, qui utilise « grazie. »)
   const NB = ' ';             // espace fine insécable avant ? ! : ;
   const MAX_TITRE = 60, MAX_MOT = 140, MAX_PRENOM = 20, MAX_LIEN = 500;
@@ -248,6 +248,26 @@
     'Modifier l’annonce': 'Edit the listing',
     'Enregistrer': 'Save',
     'Modifié.': 'Saved.',
+    'Un mot secret (facultatif)': 'A secret word (optional)',
+    'Avec ton prénom, il te permet de revenir dans le cercle depuis un autre téléphone. 6 caractères au moins. Personne ne le voit, pas même la personne qui gère le cercle.': 'With your first name, it lets you come back to the circle from another phone. At least 6 characters. No one sees it, not even the person who runs the circle.',
+    'Je suis déjà dans ce cercle': 'I’m already in this circle',
+    'Ton prénom dans le cercle, et ton mot secret.': 'Your first name in the circle, and your secret word.',
+    'Ton mot secret': 'Your secret word',
+    'Revenir': 'Come back',
+    'Te revoilà dans le cercle.': 'Welcome back to the circle.',
+    'Mot secret': 'Secret word',
+    'Tu as un mot secret. Avec ton prénom, il te permet de revenir depuis un autre téléphone.': 'You have a secret word. With your first name, it lets you come back from another phone.',
+    'Pas encore de mot secret. Sans lui, si tu changes de téléphone, il te faudra ton lien de secours.': 'No secret word yet. Without it, if you change phones, you will need your rescue link.',
+    'Choisir ce mot': 'Use this word',
+    'Mot secret enregistré.': 'Secret word saved.',
+    'mot secret': 'secret word',
+    'Effacer son mot secret': 'Clear their secret word',
+    'Effacer le mot secret de {0} ? {0} pourra en choisir un nouveau dans Réglages.': 'Clear {0}’s secret word? {0} can choose a new one in Settings.',
+    'Mot secret effacé.': 'Secret word cleared.',
+    'Le mot secret doit faire au moins 6 caractères': 'The secret word must be at least 6 characters',
+    'Prénom ou mot secret inconnu dans ce cercle': 'Unknown first name or secret word in this circle',
+    'Trop d\'essais. Réessaie dans une heure.': 'Too many attempts. Try again in an hour.',
+    'Choisis un autre mot secret': 'Choose another secret word',
     'Retour au cercle': 'Back to the circle',
     'Le prénom suffit.': 'A first name is enough.',
     'Enregistrer': 'Save',
@@ -700,15 +720,45 @@
         <label for="prenom">${esc(L('Ton prénom'))}</label>
         <input type="text" id="prenom" maxlength="${MAX_PRENOM}" autocomplete="given-name">
         <p class="compte">${esc(L('Il apparaît sur tes annonces et tes réponses. Le prénom suffit.'))}</p>
+        <label for="motSecret">${esc(L('Un mot secret (facultatif)'))}</label>
+        <input type="password" id="motSecret" maxlength="60" autocomplete="new-password">
+        <p class="compte">${esc(L('Avec ton prénom, il te permet de revenir dans le cercle depuis un autre téléphone. 6 caractères au moins. Personne ne le voit, pas même la personne qui gère le cercle.'))}</p>
         <button class="btn" id="valider" disabled>${esc(L('Entrer dans le cercle'))}</button>
       </div>
+      <details>
+        <summary>${esc(L('Je suis déjà dans ce cercle'))}</summary>
+        <div class="bloc">
+          <p class="compte" style="margin-top:0">${esc(L('Ton prénom dans le cercle, et ton mot secret.'))}</p>
+          <label for="prenomRetour">${esc(L('Ton prénom'))}</label>
+          <input type="text" id="prenomRetour" maxlength="${MAX_PRENOM}" autocomplete="given-name">
+          <label for="motRetour">${esc(L('Ton mot secret'))}</label>
+          <input type="password" id="motRetour" maxlength="60" autocomplete="current-password">
+          <button class="btn calme" id="revenir">${esc(L('Revenir'))}</button>
+        </div>
+      </details>
       ${modeEmploi(true)}`;
+    $('revenir').onclick = async (e) => {
+      const p = $('prenomRetour').value.trim(), m = $('motRetour').value;
+      if (!p || !m) return;
+      e.target.disabled = true;
+      try {
+        const r = await api('revenir', { prenom: p, mot: m });
+        membre = { id: r.id, jeton: r.jeton }; ecrire('membre', membre);
+        prenom = r.prenom; ecrire('prenom', prenom);
+        if (r.nom) { cercle.nom = r.nom; ecrire('cercle', cercle); }
+        parrainLien = ''; oublier('parrain');
+        dire(L('Te revoilà dans le cercle.'));
+        await rafraichir();
+      } catch (err) { dire(err.message); e.target.disabled = false; }
+    };
     const champ = $('prenom'), bouton = $('valider');
     champ.oninput = () => { bouton.disabled = !champ.value.trim(); };
     bouton.onclick = async () => {
+      const mot = $('motSecret').value;
+      if (mot && mot.length < 6) return dire(L('Le mot secret doit faire au moins 6 caractères'));
       prenom = champ.value.trim().slice(0, MAX_PRENOM);
       bouton.disabled = true;
-      try { await entrer(); }
+      try { await entrer(); if (mot) await api('mon_mot', { mot }); }
       catch (err) {
         if (err.statut === 404 && /Cercle/.test(err.brut)) { sortirDuCercle(L('Ce lien ne mène plus à aucun cercle. Demande le nouveau à qui te l’a envoyé.')); afficher(); return; }
         dire(err.message); bouton.disabled = false; return;
@@ -1039,8 +1089,9 @@
     const lignes = membres.map((x) => `
       <div class="membre">
         <div><strong>${esc(x.prenom)}</strong>${x.id === membre?.id ? ` (${esc(L('toi'))})` : ''}
-          <div class="qui">${esc(Lf('depuis le {0}', dateLongue(x.arrivee)))}${x.id === membre?.id ? '' : ` · ${esc(parQui(x))}`}</div></div>
-        ${x.id === membre?.id ? '' : `<button class="btn petit calme" data-retirer="${esc(x.id)}">${esc(L('Retirer'))}</button>`}
+          <div class="qui">${esc(Lf('depuis le {0}', dateLongue(x.arrivee)))}${x.id === membre?.id ? '' : ` · ${esc(parQui(x))}`}${x.a_mot ? ` · ${esc(L('mot secret'))}` : ''}</div></div>
+        ${x.id === membre?.id ? '' : `<div>${x.a_mot ? `<button class="btn petit calme" data-effacer-mot="${esc(x.id)}">${esc(L('Effacer son mot secret'))}</button>` : ''}
+          <button class="btn petit calme" data-retirer="${esc(x.id)}">${esc(L('Retirer'))}</button></div>`}
       </div>`).join('');
     return lignes + (autres.length ? '' : `<p class="vide">${esc(L('Personne d’autre pour l’instant.'))}</p>`);
   }
@@ -1062,6 +1113,13 @@
       </div>
 
       <div class="bloc">
+        <h2>${esc(L('Mot secret'))}</h2>
+        <p class="compte" style="margin-top:0">${esc(L(donnees?.mon_mot ? 'Tu as un mot secret. Avec ton prénom, il te permet de revenir depuis un autre téléphone.' : 'Pas encore de mot secret. Sans lui, si tu changes de téléphone, il te faudra ton lien de secours.'))}</p>
+        <input type="password" id="nouveauMot" maxlength="60" autocomplete="new-password" aria-label="${esc(L('Mot secret'))}">
+        <button class="btn calme" id="garderMot">${esc(L('Choisir ce mot'))}</button>
+      </div>
+
+      <div class="bloc">
         <h2>${esc(L('Inviter'))}</h2>
         <p>${esc(LN('Envoie ce lien à tes proches. Qui l’a peut voir et publier dans le cercle : ne le mets pas en ligne.'))}</p>
         <div class="cle">${esc(lienCercle())}</div>
@@ -1073,7 +1131,7 @@
       <div class="bloc">
         <h2>${esc(L('Ce que Grazie garde'))}</h2>
         <p><strong>${esc(L('Sur ce téléphone'))}</strong>${DP} ${esc(L('tes cercles, ton prénom, ta place de membre dans chacun, et les clés de gestion des cercles que tu gères.'))}</p>
-        <p><strong>${esc(L('Dans le cercle'))}</strong>${DP} ${esc(L('ton prénom, ta date d’arrivée et le lien par lequel tu es entré·e. Seule la personne qui gère le cercle voit qui en fait partie ; les autres membres, non.'))}</p>
+        <p><strong>${esc(L('Dans le cercle'))}</strong>${DP} ${esc(L('ton prénom, ta date d’arrivée, le lien par lequel tu es entré·e et, si tu en as choisi un, ton mot secret sous une forme brouillée que personne ne peut relire. Seule la personne qui gère le cercle voit qui en fait partie ; les autres membres, non.'))}</p>
         <p><strong>${esc(L('Sur le serveur (alwaysdata, en France)'))}</strong>${DP} ${esc(LN('le nom du cercle et, pour chaque annonce : ce qu’elle dit, son lien et sa photo s’il y en a, un prénom, sa date, et le prénom de qui a répondu. Rien d’autre : ni téléphone, ni adresse. Les photos arrivent réduites et sans position GPS.'))}</p>
         <p><strong>${esc(L('Combien de temps'))}</strong>${DP} ${esc(LN(Lf('une annonce close est effacée tout de suite, photo comprise ; une annonce oubliée s’efface d’elle-même au bout de {0} jours.', duree)))} ${esc(L('Quand tu quittes le cercle, ou si tu en es retiré·e, tout ce qui te concerne est effacé du serveur.'))}</p>
       </div>
@@ -1135,7 +1193,19 @@
     };
     $('envoyerLien').onclick = () => partager(lienCercle());
     $('copierLien').onclick = () => copier(lienCercle());
+    $('garderMot').onclick = (e) => {
+      const mot = $('nouveauMot').value;
+      if (mot.length < 6) return dire(L('Le mot secret doit faire au moins 6 caractères'));
+      agir(e.target, async () => { await api('mon_mot', { mot }); dire(L('Mot secret enregistré.')); });
+    };
     if (cercle.admin) {
+      $app.querySelectorAll('[data-effacer-mot]').forEach((b) => {
+        b.onclick = () => {
+          const x = membres.find((y) => y.id === b.dataset.effacerMot);
+          if (!x || !confirm(Lf('Effacer le mot secret de {0} ? {0} pourra en choisir un nouveau dans Réglages.', x.prenom))) return;
+          agir(b, async () => { await api('effacer_mot', { id: x.id, admin: cercle.admin }); dire(L('Mot secret effacé.')); });
+        };
+      });
       $app.querySelectorAll('[data-retirer]').forEach((b) => {
         b.onclick = () => {
           const x = membres.find((y) => y.id === b.dataset.retirer);
