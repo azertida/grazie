@@ -205,6 +205,8 @@ function base(): PDO {
     // Version 2.2 : annonces et réponses rattachées à un membre.
     if (!in_array('membre', $cols, true))     $db->exec('ALTER TABLE annonces ADD COLUMN membre TEXT NOT NULL DEFAULT \'\'');
     if (!in_array('rep_membre', $cols, true)) $db->exec('ALTER TABLE annonces ADD COLUMN rep_membre TEXT NOT NULL DEFAULT \'\'');
+    // Version 2.5 : une annonce peut être modifiée ; « version » change l'adresse de la photo pour que les téléphones ne gardent pas l'ancienne.
+    if (!in_array('version', $cols, true))    $db->exec('ALTER TABLE annonces ADD COLUMN version INTEGER NOT NULL DEFAULT 0');
 
     // Effacement automatique des annonces oubliées, photos comprises.
     $st = $db->prepare('SELECT id FROM annonces WHERE cree < ? AND photo = 1');
@@ -367,12 +369,13 @@ try {
 
         /* ----- Lire les annonces du cercle ----- */
         case 'liste':
-            $st = $db->prepare('SELECT id, sens, categorie, titre, mot, lien, photo, prenom, cree, rep_prenom, rep_date, membre, rep_membre
+            $st = $db->prepare('SELECT id, sens, categorie, titre, mot, lien, photo, version, prenom, cree, rep_prenom, rep_date, membre, rep_membre
                                 FROM annonces WHERE cercle = ? ORDER BY cree DESC, rowid DESC');
             $st->execute([$code]);
             // On dit à chacun ce qui est à lui, sans jamais montrer les identifiants des autres membres.
             $annonces = array_map(function ($a) use ($moi) {
                 $a['photo'] = (int)$a['photo'] === 1;
+                $a['version'] = (int)$a['version'];
                 $a['mienne'] = $a['membre'] !== '' && $a['membre'] === $moi['id'];
                 $a['ma_reponse'] = $a['rep_membre'] !== '' && $a['rep_membre'] === $moi['id'];
                 unset($a['membre'], $a['rep_membre']);
@@ -404,6 +407,39 @@ try {
                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
                ->execute([$id, $code, $sens, $categorie, $titre, $mot, $lien, $photo !== null ? 1 : 0, $prenom, empreinte($jeton), aujourdhui(), $moi['id']]);
             repondre(['id' => $id, 'jeton' => $jeton]);
+
+        /* ----- Modifier son annonce : seule la personne qui l'a publiée, et tant que personne n'a répondu ----- */
+        case 'modifier':
+            $a = annonce($db, $code, $entree['id'] ?? '');
+            if (!jeton_ok($a['jeton_hash'], $entree['jeton'] ?? '') && !($a['membre'] !== '' && $a['membre'] === $moi['id'])) {
+                erreur('Seule la personne qui a publié peut modifier cette annonce', 403);
+            }
+            if ($a['rep_hash'] !== '') erreur('Quelqu\'un a déjà répondu : remets d\'abord l\'annonce disponible', 409);
+            $categorie = (string)($entree['categorie'] ?? $a['categorie']);
+            if (!in_array($categorie, CATEGORIES, true)) erreur('Catégorie inconnue');
+            $titre = texte($entree['titre'] ?? '', MAX_TITRE);
+            if ($titre === '') erreur('Titre manquant');
+            $mot = texte($entree['mot'] ?? '', MAX_MOT);
+            $lien = lien_valide($entree['lien'] ?? '');
+            // Le sens ne change pas (un don reste un don). Photo : « garder » (par défaut), « retirer », ou une nouvelle.
+            $a_photo = (int)$a['photo'] === 1;
+            $version = (int)$a['version'];
+            if ($a['sens'] === 'don') {
+                $quoi = (string)($entree['photo_action'] ?? 'garder');
+                if ($quoi === 'retirer') {
+                    effacer_photo($a['id']); $a_photo = false; $version++;
+                } elseif ($quoi === 'nouvelle') {
+                    $photo = photo_valide($entree['photo'] ?? null);
+                    if ($photo === null) erreur('Photo manquante');
+                    if (file_put_contents(chemin_photo($a['id']), $photo, LOCK_EX) === false) erreur('Stockage indisponible', 500);
+                    $a_photo = true; $version++;
+                }
+            }
+            // La date de publication ne bouge pas : le délai d'effacement reste compté depuis la publication.
+            $st = $db->prepare('UPDATE annonces SET categorie = ?, titre = ?, mot = ?, lien = ?, photo = ?, version = ? WHERE id = ? AND rep_hash = \'\'');
+            $st->execute([$categorie, $titre, $mot, $lien, $a_photo ? 1 : 0, $version, $a['id']]);
+            if ($st->rowCount() === 0) erreur('Quelqu\'un a répondu juste avant toi : remets d\'abord l\'annonce disponible', 409);
+            repondre(['ok' => true]);
 
         /* ----- Montrer la photo d'une annonce (membres seulement) ----- */
         case 'photo':

@@ -244,6 +244,10 @@
     'Annuler': 'Cancel',
     'Il manque quelques mots pour dire ce que c’est.': 'A few words are missing to say what it is.',
     'Publié.': 'Published.',
+    'Modifier': 'Edit',
+    'Modifier l’annonce': 'Edit the listing',
+    'Enregistrer': 'Save',
+    'Modifié.': 'Saved.',
     'Retour au cercle': 'Back to the circle',
     'Le prénom suffit.': 'A first name is enough.',
     'Enregistrer': 'Save',
@@ -819,7 +823,7 @@
     $app.querySelectorAll('img.photo').forEach((i) => { i.onclick = () => i.classList.toggle('entiere'); });
   }
 
-  const urlPhoto = (id) => `${API}?${new URLSearchParams({ action: 'photo', c: cercle.c, id, ...identite() })}`;
+  const urlPhoto = (id, v = 0) => `${API}?${new URLSearchParams({ action: 'photo', c: cercle.c, id, v: String(v || 0), ...identite() })}`;
   const lienSur = (l) => typeof l === 'string' && /^https?:\/\//i.test(l);
   const hote = (l) => { try { return new URL(l).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
@@ -873,6 +877,7 @@
           <button class="btn petit calme" data-action="liberer" data-id="${a.id}">${esc(L('Remettre disponible'))}</button>`;
       } else {
         etat = `<p class="qui">${esc(L('Personne n’a encore répondu.'))}</p>
+          <button class="btn petit calme" data-action="modifier" data-id="${a.id}">${esc(L('Modifier'))}</button>
           <button class="btn petit calme" data-action="retirer" data-id="${a.id}">${esc(L('Retirer l’annonce'))}</button>`;
       }
     } else if (ma_reponse && prise) {
@@ -889,7 +894,7 @@
       <article class="annonce ${don ? 'don' : 'demande'}${prise && !mienne && !ma_reponse ? ' prise' : ''}">
         <span class="etiq sens">${esc(L(don ? 'Don' : 'Demande'))}</span><span class="etiq cat">${esc(L(cat ? cat[1] : 'Autre'))}</span>
         <div class="titre">${esc(a.titre)}</div>
-        ${a.photo ? `<img class="photo" loading="lazy" alt="${esc(L('Photo de l’objet'))}" src="${esc(urlPhoto(a.id))}">` : ''}
+        ${a.photo ? `<img class="photo" loading="lazy" alt="${esc(L('Photo de l’objet'))}" src="${esc(urlPhoto(a.id, a.version))}">` : ''}
         ${a.mot ? `<p class="mot">${esc(a.mot)}</p>` : ''}
         ${lienSur(a.lien) ? `<a class="lien" href="${esc(a.lien)}" target="_blank" rel="noopener noreferrer">${esc(L('Voir le lien'))} · ${esc(hote(a.lien))} ↗</a>` : ''}
         <p class="qui">${esc(Lf('{0}, {1}', a.prenom, quand(a.cree)))}</p>
@@ -922,6 +927,15 @@
           delete miennes[id]; ecrire('miennes', miennes);
           dire(L('Annonce close.'));
         });
+      case 'modifier': {
+        const a = donnees?.annonces.find((x) => x.id === id);
+        if (!a) return;
+        // Brouillon d'une annonce existante : la photo déjà publiée reste sur le serveur tant qu'on n'y touche pas.
+        brouillon = { id, sens: a.sens, categorie: a.categorie, titre: a.titre, mot: a.mot || '', lien: a.lien || '',
+                      photo: '', photoServeur: !!a.photo, avaitPhoto: !!a.photo, version: a.version || 0, photoAction: 'garder' };
+        ecran = 'annonce'; afficher(); window.scrollTo(0, 0);
+        return;
+      }
       case 'moderer':
         if (!confirm(LN('Retirer cette annonce ? Elle sera effacée pour tout le cercle.'))) return;
         return agir(b, () => api('clore', { id, admin: cercle.admin }));
@@ -932,15 +946,18 @@
   function ecranAnnonce() {
     const b = brouillon;
     const don = b.sens === 'don';
+    const edition = !!b.id;   // modification d'une annonce déjà publiée (le sens ne change pas)
+    const apercu = b.photo || (b.photoServeur ? urlPhoto(b.id, b.version) : '');
     const exemples = { l: 'Trois romans italiens', v: 'Manteau d’hiver, taille M', o: 'Une perceuse pour un week-end' };
     $app.innerHTML = `
-      <h1>${esc(L(don ? 'Je donne' : 'Je cherche'))}</h1>
+      <h1>${esc(L(edition ? 'Modifier l’annonce' : don ? 'Je donne' : 'Je cherche'))}</h1>
       <p class="sous">${esc(cercle.nom || L('Ton cercle'))}</p>
       <div class="bloc">
+        ${edition ? `<span class="etiq sens">${esc(L(don ? 'Don' : 'Demande'))}</span>` : `
         <div class="rangee">
           <button type="button" class="choix" data-sens="don" aria-pressed="${don}">${esc(L('Je donne'))}</button>
           <button type="button" class="choix" data-sens="demande" aria-pressed="${!don}">${esc(L('Je cherche'))}</button>
-        </div>
+        </div>`}
         <label>${esc(L('Sorte'))}</label>
         <div class="rangee">${CATEGORIES.map(([k, t]) =>
           `<button type="button" class="choix" data-cat="${k}" aria-pressed="${b.categorie === k}">${esc(L(t))}</button>`).join('')}</div>
@@ -951,17 +968,17 @@
         <p class="compte" id="compteMot"></p>
         ${don ? `
         <label>${esc(L('Une photo (facultatif)'))}</label>
-        ${b.photo ? `<img class="apercu" src="${b.photo}" alt="">` : ''}
+        ${apercu ? `<img class="apercu" src="${esc(apercu)}" alt="">` : ''}
         <input type="file" id="fichier" class="fichier" accept="image/*">
         <div class="rangee">
-          <button type="button" class="choix" id="choisirPhoto">${esc(L(b.photo ? 'Changer de photo' : 'Ajouter une photo'))}</button>
-          ${b.photo ? `<button type="button" class="choix" id="retirerPhoto">${esc(L('Retirer la photo'))}</button>` : ''}
+          <button type="button" class="choix" id="choisirPhoto">${esc(L(apercu ? 'Changer de photo' : 'Ajouter une photo'))}</button>
+          ${apercu ? `<button type="button" class="choix" id="retirerPhoto">${esc(L('Retirer la photo'))}</button>` : ''}
         </div>
         <p class="compte">${esc(L('Cadre serré sur l’objet : une photo prise chez toi montre souvent plus que lui. Elle est réduite et nettoyée sur ton téléphone (position GPS comprise) avant d’être envoyée.'))}</p>` : ''}
         <label for="lien">${esc(L('Un lien (facultatif)'))}</label>
         <input type="url" id="lien" maxlength="${MAX_LIEN}" value="${esc(b.lien)}" placeholder="${esc(L('Une photo en ligne, la fiche d’un produit…'))}" autocomplete="off" autocapitalize="off">
         <div class="rgpd">${esc(Lf('Visible par tout le cercle. Effacée quand tu la clos, ou d’elle-même au bout de {0} jours.', donnees?.duree || 90))}</div>
-        <button class="btn${don ? ' terre' : ''}" id="publier">${esc(L('Publier'))}</button>
+        <button class="btn${don ? ' terre' : ''}" id="publier">${esc(L(edition ? 'Enregistrer' : 'Publier'))}</button>
         <button class="btn calme" id="annuler">${esc(L('Annuler'))}</button>
       </div>`;
 
@@ -973,11 +990,15 @@
         if (!f) return;
         garder();
         dire(L('Préparation de la photo…'));
-        try { b.photo = await preparerPhoto(f); }
+        try { b.photo = await preparerPhoto(f); b.photoAction = 'nouvelle'; }
         catch { dire(L('Cette image n’a pas pu être lue.')); }
         afficher();
       };
-      if ($('retirerPhoto')) $('retirerPhoto').onclick = () => { garder(); b.photo = ''; afficher(); };
+      if ($('retirerPhoto')) $('retirerPhoto').onclick = () => {
+        garder(); b.photo = '';
+        if (edition) b.photoAction = b.avaitPhoto ? 'retirer' : 'garder';   // rien à effacer si l'annonce n'avait pas de photo
+        b.photoServeur = false; afficher();
+      };
     }
     const compter = () => { $('compteMot').textContent = Lf('{0} caractères restants.', MAX_MOT - $('mot').value.length); };
     compter();
@@ -993,6 +1014,14 @@
       e.target.disabled = true;
       try {
         const photo = b.sens === 'don' && b.photo ? b.photo.split(',')[1] : '';
+        if (edition) {
+          await api('modifier', { id: b.id, jeton: miennes[b.id] || '', categorie: b.categorie, titre: b.titre, mot: b.mot, lien: b.lien,
+                                  photo_action: b.photoAction, photo: b.photoAction === 'nouvelle' ? photo : '' });
+          brouillon = null; ecran = 'cercle';
+          dire(L('Modifié.'));
+          await rafraichir();
+          return;
+        }
         const r = await api('publier', { sens: b.sens, categorie: b.categorie, titre: b.titre, mot: b.mot, lien: b.lien, photo, prenom });
         miennes[r.id] = r.jeton; ecrire('miennes', miennes);
         brouillon = null; ecran = 'cercle'; filtre = 'tout';

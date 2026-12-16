@@ -39,6 +39,8 @@ La première fois, on donne seulement son prénom. L'appli ne gère ni lieu ni h
 
 Un seul geste par annonce. Qui a publié voit qui a répondu, puis clôt l'annonce ou la remet disponible. Qui a répondu peut se désister.
 
+Qui a publié peut **modifier** son annonce tant que personne n'a répondu&#8239;: sorte, texte, lien et photo. Un don reste un don, et la date de publication ne change pas (le délai d'effacement court toujours depuis elle). Personne d'autre ne peut la modifier, pas même la personne qui gère le cercle.
+
 ### Le cercle
 
 - **On entre tout de suite**, sans attendre l'accord de personne. Mais pour voir les annonces, il faut avoir donné son prénom&#8239;: personne ne lit le cercle sans y apparaître.
