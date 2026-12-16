@@ -142,7 +142,7 @@
 
   /* ================= Réglages ================= */
   const API = 'https://azertida.alwaysdata.net/grazie/api.php';
-  const VERSION = '2.6.0';
+  const VERSION = '2.6.1';
   const P = 'grazie2.';            // préfixe du stockage local (distinct de la v1, qui utilise « grazie. »)
   const NB = ' ';             // espace fine insécable avant ? ! : ;
   const MAX_TITRE = 60, MAX_MOT = 140, MAX_PRENOM = 20, MAX_LIEN = 500;
@@ -721,7 +721,7 @@
         <input type="text" id="prenom" maxlength="${MAX_PRENOM}" autocomplete="given-name">
         <p class="compte">${esc(L('Il apparaît sur tes annonces et tes réponses. Le prénom suffit.'))}</p>
         <label for="motSecret">${esc(L('Un mot secret (facultatif)'))}</label>
-        <input type="password" id="motSecret" maxlength="60" autocomplete="new-password">
+        <input type="text" id="motSecret" maxlength="60" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
         <p class="compte">${esc(L('Avec ton prénom, il te permet de revenir dans le cercle depuis un autre téléphone. 6 caractères au moins. Personne ne le voit, pas même la personne qui gère le cercle.'))}</p>
         <button class="btn" id="valider" disabled>${esc(L('Entrer dans le cercle'))}</button>
       </div>
@@ -732,7 +732,7 @@
           <label for="prenomRetour">${esc(L('Ton prénom'))}</label>
           <input type="text" id="prenomRetour" maxlength="${MAX_PRENOM}" autocomplete="given-name">
           <label for="motRetour">${esc(L('Ton mot secret'))}</label>
-          <input type="password" id="motRetour" maxlength="60" autocomplete="current-password">
+          <input type="text" id="motRetour" maxlength="60" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
           <button class="btn calme" id="revenir">${esc(L('Revenir'))}</button>
         </div>
       </details>
@@ -1115,7 +1115,7 @@
       <div class="bloc">
         <h2>${esc(L('Mot secret'))}</h2>
         <p class="compte" style="margin-top:0">${esc(L(donnees?.mon_mot ? 'Tu as un mot secret. Avec ton prénom, il te permet de revenir depuis un autre téléphone.' : 'Pas encore de mot secret. Sans lui, si tu changes de téléphone, il te faudra ton lien de secours.'))}</p>
-        <input type="password" id="nouveauMot" maxlength="60" autocomplete="new-password" aria-label="${esc(L('Mot secret'))}">
+        <input type="text" id="nouveauMot" maxlength="60" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${esc(L('Mot secret'))}">
         <button class="btn calme" id="garderMot">${esc(L('Choisir ce mot'))}</button>
       </div>
 
