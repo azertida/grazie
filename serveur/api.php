@@ -33,6 +33,7 @@ const SENS = ['don', 'demande'];
 const CATEGORIES = ['l', 'v', 'o'];          // livres, vêtements, autre
 const DUREE_JOURS = 90;                       // une annonce oubliée s'efface après 90 jours
 const MAX_PRENOM = 20;
+const MAX_CONTACT = 80;
 const MIN_MOT_SECRET = 6;
 const MAX_MOT_SECRET = 60;
 const MAX_ESSAIS_PAR_HEURE = 10;        // essais de mot secret ratés, par cercle
@@ -215,6 +216,8 @@ function base(): PDO {
     $cm = array_column($db->query('PRAGMA table_info(membres)')->fetchAll(), 'name');
     if (!in_array('mot_hash', $cm, true)) $db->exec('ALTER TABLE membres ADD COLUMN mot_hash TEXT NOT NULL DEFAULT \'\'');
     $db->exec('CREATE TABLE IF NOT EXISTS essais (cercle TEXT NOT NULL, quand INTEGER NOT NULL)');
+    // Version 2.7 : qui répond peut laisser un moyen de le joindre, que seul l'auteur de l'annonce voit.
+    if (!in_array('rep_contact', $cols, true)) $db->exec('ALTER TABLE annonces ADD COLUMN rep_contact TEXT NOT NULL DEFAULT \'\'');
 
     // Effacement automatique des annonces oubliées, photos comprises.
     $st = $db->prepare('SELECT id FROM annonces WHERE cree < ? AND photo = 1');
@@ -251,7 +254,7 @@ function effacer_membre(PDO $db, string $cercle, string $id): void {
     $st->execute([$cercle, $id]);
     foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $a) effacer_photo($a);
     $db->prepare('DELETE FROM annonces WHERE cercle = ? AND membre = ?')->execute([$cercle, $id]);
-    $db->prepare('UPDATE annonces SET rep_prenom = \'\', rep_hash = \'\', rep_date = \'\', rep_membre = \'\' WHERE cercle = ? AND rep_membre = ?')
+    $db->prepare('UPDATE annonces SET rep_prenom = \'\', rep_hash = \'\', rep_date = \'\', rep_membre = \'\', rep_contact = \'\' WHERE cercle = ? AND rep_membre = ?')
        ->execute([$cercle, $id]);
     $db->prepare('DELETE FROM membres WHERE cercle = ? AND id = ?')->execute([$cercle, $id]);
 }
@@ -430,7 +433,7 @@ try {
 
         /* ----- Lire les annonces du cercle ----- */
         case 'liste':
-            $st = $db->prepare('SELECT id, sens, categorie, titre, mot, lien, photo, version, prenom, cree, rep_prenom, rep_date, membre, rep_membre
+            $st = $db->prepare('SELECT id, sens, categorie, titre, mot, lien, photo, version, prenom, cree, rep_prenom, rep_date, membre, rep_membre, rep_contact
                                 FROM annonces WHERE cercle = ? ORDER BY cree DESC, rowid DESC');
             $st->execute([$code]);
             // On dit à chacun ce qui est à lui, sans jamais montrer les identifiants des autres membres.
@@ -439,6 +442,7 @@ try {
                 $a['version'] = (int)$a['version'];
                 $a['mienne'] = $a['membre'] !== '' && $a['membre'] === $moi['id'];
                 $a['ma_reponse'] = $a['rep_membre'] !== '' && $a['rep_membre'] === $moi['id'];
+                if (!$a['mienne']) unset($a['rep_contact']);   // le contact ne va qu'à l'auteur de l'annonce
                 unset($a['membre'], $a['rep_membre']);
                 return $a;
             }, $st->fetchAll());
@@ -529,8 +533,9 @@ try {
             if (jeton_ok($a['jeton_hash'], $entree['jeton_auteur'] ?? '') || $a['membre'] === $moi['id']) erreur('C\'est ta propre annonce');
             $jeton = aleatoire(16);
             // La première réponse l'emporte : la mise à jour n'a lieu que si personne n'a encore répondu.
-            $st = $db->prepare('UPDATE annonces SET rep_prenom = ?, rep_hash = ?, rep_date = ?, rep_membre = ? WHERE id = ? AND rep_hash = \'\'');
-            $st->execute([$moi['prenom'], empreinte($jeton), aujourdhui(), $moi['id'], $a['id']]);
+            $contact = texte($entree['contact'] ?? '', MAX_CONTACT);   // facultatif : seul l'auteur le verra
+            $st = $db->prepare('UPDATE annonces SET rep_prenom = ?, rep_hash = ?, rep_date = ?, rep_membre = ?, rep_contact = ? WHERE id = ? AND rep_hash = \'\'');
+            $st->execute([$moi['prenom'], empreinte($jeton), aujourdhui(), $moi['id'], $contact, $a['id']]);
             if ($st->rowCount() === 0) erreur('Quelqu\'un a répondu juste avant toi', 409);
             repondre(['jeton' => $jeton]);
 
@@ -543,7 +548,7 @@ try {
                    || ($a['membre'] !== '' && $a['membre'] === $moi['id'])
                    || est_admin($cer, $cle_admin);
             if (!$permis) erreur('Action réservée', 403);
-            $db->prepare('UPDATE annonces SET rep_prenom = \'\', rep_hash = \'\', rep_date = \'\', rep_membre = \'\' WHERE id = ?')
+            $db->prepare('UPDATE annonces SET rep_prenom = \'\', rep_hash = \'\', rep_date = \'\', rep_membre = \'\', rep_contact = \'\' WHERE id = ?')
                ->execute([$a['id']]);
             repondre(['ok' => true]);
 

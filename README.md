@@ -39,6 +39,8 @@ La première fois, on donne seulement son prénom. L'appli ne gère ni lieu ni h
 
 Un seul geste par annonce. Qui a publié voit qui a répondu, puis clôt l'annonce ou la remet disponible. Qui a répondu peut se désister.
 
+**Se joindre.** En touchant « Je le prends » ou « J'en ai un », on peut laisser un moyen d'être joint (numéro, adresse mail…). C'est facultatif : entre proches, on s'en passe ; entre personnes qui ne se connaissent pas, c'est ce qui permet de s'arranger. Seule la personne qui a publié le voit, et il est effacé du serveur dès que l'annonce est close ou remise disponible. Si la personne qui a répondu n'a rien laissé et que l'auteur ne sait pas qui c'est, il peut remettre l'annonce disponible.
+
 Qui a publié peut **modifier** son annonce tant que personne n'a répondu&#8239;: sorte, texte, lien et photo. Un don reste un don, et la date de publication ne change pas (le délai d'effacement court toujours depuis elle). Personne d'autre ne peut la modifier, pas même la personne qui gère le cercle.
 
 ### Le cercle

@@ -142,7 +142,7 @@
 
   /* ================= Réglages ================= */
   const API = 'https://azertida.alwaysdata.net/grazie/api.php';
-  const VERSION = '2.6.1';
+  const VERSION = '2.7.0';
   const P = 'grazie2.';            // préfixe du stockage local (distinct de la v1, qui utilise « grazie. »)
   const NB = ' ';             // espace fine insécable avant ? ! : ;
   const MAX_TITRE = 60, MAX_MOT = 140, MAX_PRENOM = 20, MAX_LIEN = 500;
@@ -264,6 +264,11 @@
     'Effacer son mot secret': 'Clear their secret word',
     'Effacer le mot secret de {0} ? {0} pourra en choisir un nouveau dans Réglages.': 'Clear {0}’s secret word? {0} can choose a new one in Settings.',
     'Mot secret effacé.': 'Secret word cleared.',
+    'Comment te joindre ? (facultatif)': 'How can they reach you? (optional)',
+    'Si vous ne vous connaissez pas, laisse un numéro ou une adresse mail. Seule la personne qui a publié le verra.': 'If you don’t know each other, leave a phone number or an email address. Only the person who posted will see it.',
+    'Confirmer': 'Confirm',
+    'Pour le joindre :': 'To reach them:',
+    'Tu ne sais pas qui c’est ? Remets l’annonce disponible.': 'Don’t know who this is? Make the listing available again.',
     'Le mot secret doit faire au moins 6 caractères': 'The secret word must be at least 6 characters',
     'Prénom ou mot secret inconnu dans ce cercle': 'Unknown first name or secret word in this circle',
     'Trop d\'essais. Réessaie dans une heure.': 'Too many attempts. Try again in an hour.',
@@ -282,7 +287,7 @@
     'Sur ce téléphone': 'On this phone',
     'tes cercles, ton prénom, ta place de membre dans chacun, et les clés de gestion des cercles que tu gères.': 'your circles, your first name, your membership in each, and the management keys of the circles you manage.',
     'Sur le serveur (alwaysdata, en France)': 'On the server (alwaysdata, in France)',
-    'le nom du cercle et, pour chaque annonce : ce qu’elle dit, son lien et sa photo s’il y en a, un prénom, sa date, et le prénom de qui a répondu. Rien d’autre : ni téléphone, ni adresse. Les photos arrivent réduites et sans position GPS.': 'the circle name and, for each listing: what it says, its link and photo if any, a first name, its date, and the first name of whoever replied. Nothing else: no phone, no address. Photos arrive shrunk and without location.',
+    'le nom du cercle et, pour chaque annonce : ce qu’elle dit, son lien et sa photo s’il y en a, un prénom, sa date, et le prénom de qui a répondu, avec le moyen de le joindre s’il en a laissé un, que seule la personne qui a publié voit. Rien d’autre : ni téléphone ni adresse, sauf ceux qu’on laisse soi-même en répondant. Les photos arrivent réduites et sans position GPS.': 'the circle name and, for each listing: what it says, its link and photo if any, a first name, its date, and the first name of whoever replied, with a way to reach them if they left one, which only the person who posted can see. Nothing else: no phone or address, except those you leave yourself when replying. Photos arrive shrunk and without location.',
     'Combien de temps': 'How long',
     'une annonce close est effacée tout de suite, photo comprise ; une annonce oubliée s’efface d’elle-même au bout de {0} jours.': 'a closed listing is erased at once, photo included; a forgotten one erases itself after {0} days.',
     'Gestion du cercle': 'Managing the circle',
@@ -433,6 +438,7 @@
   let ecran = 'cercle';
   let filtre = 'tout';
   let brouillon = null;                    // annonce en cours de rédaction
+  let reponseEnCours = null;               // annonce dont on remplit le contact avant « Je le prends »
   let membre = lire('membre', null);       // { id, jeton } — ma place dans le cercle
   let parrainLien = lire('parrain', '');   // membre dont j'ai utilisé le lien d'invitation
   let membres = null;                      // liste des membres (gestion seulement)
@@ -913,6 +919,14 @@
     return 'data:image/jpeg;base64,' + btoa(sortie);
   }
 
+  /* Un numéro devient un lien « appeler », une adresse mail un lien « écrire » ; le reste reste du texte. */
+  function lienContact(c) {
+    const t = String(c).trim();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return `<a href="mailto:${esc(t)}">${esc(t)}</a>`;
+    if (/^\+?[\d\s./-]{6,}$/.test(t)) return `<a href="tel:${esc(t.replace(/[^\d+]/g, ''))}">${esc(t)}</a>`;
+    return esc(t);
+  }
+
   function carteAnnonce(a) {
     const don = a.sens === 'don';
     const cat = CATEGORIES.find((c) => c[0] === a.categorie);
@@ -923,6 +937,8 @@
     if (mienne && cercle) {
       if (prise) {
         etat = `<p>${esc(Lf(don ? '{0} le prend. Arrangez-vous entre vous.' : '{0} en a un. Arrangez-vous entre vous.', a.rep_prenom))}</p>
+          ${a.rep_contact ? `<p>${esc(L('Pour le joindre :'))} ${lienContact(a.rep_contact)}</p>`
+                          : `<p class="qui">${esc(L('Tu ne sais pas qui c’est ? Remets l’annonce disponible.'))}</p>`}
           <button class="btn petit" data-action="clore" data-id="${a.id}">${esc(L('C’est fait, clore l’annonce'))}</button>
           <button class="btn petit calme" data-action="liberer" data-id="${a.id}">${esc(L('Remettre disponible'))}</button>`;
       } else {
@@ -935,6 +951,12 @@
         <button class="btn petit calme" data-action="desister" data-id="${a.id}">${esc(L('Je me désiste'))}</button>`;
     } else if (prise) {
       etat = `<p class="qui">${esc(Lf(don ? 'Pris par {0}' : '{0} en a un', a.rep_prenom))}</p>`;
+    } else if (reponseEnCours === a.id) {
+      etat = `<label for="contact-${a.id}">${esc(L('Comment te joindre ? (facultatif)'))}</label>
+        <input type="text" id="contact-${a.id}" maxlength="80" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <p class="compte">${esc(L('Si vous ne vous connaissez pas, laisse un numéro ou une adresse mail. Seule la personne qui a publié le verra.'))}</p>
+        <button class="btn petit${don ? ' terre' : ''}" data-action="confirmer" data-id="${a.id}">${esc(L('Confirmer'))}</button>
+        <button class="btn petit calme" data-action="annulerReponse" data-id="${a.id}">${esc(L('Annuler'))}</button>`;
     } else {
       etat = `<button class="btn petit${don ? ' terre' : ''}" data-action="prendre" data-id="${a.id}">${esc(L(don ? 'Je le prends' : 'J’en ai un'))}</button>`;
     }
@@ -956,11 +978,21 @@
     const id = b.dataset.id;
     switch (b.dataset.action) {
       case 'prendre':
+        reponseEnCours = id; afficher();
+        if ($(`contact-${id}`)) $(`contact-${id}`).focus();
+        return;
+      case 'annulerReponse':
+        reponseEnCours = null; afficher();
+        return;
+      case 'confirmer': {
+        const contact = ($(`contact-${id}`)?.value || '').trim();
         return agir(b, async () => {
-          const r = await api('prendre', { id, jeton_auteur: miennes[id] || '' });
+          const r = await api('prendre', { id, jeton_auteur: miennes[id] || '', contact });
           reponses[id] = r.jeton; ecrire('reponses', reponses);
+          reponseEnCours = null;
           dire(L('C’est noté.'));
         });
+      }
       case 'desister':
         return agir(b, async () => {
           await api('liberer', { id, jeton: reponses[id] });
@@ -1132,7 +1164,7 @@
         <h2>${esc(L('Ce que Grazie garde'))}</h2>
         <p><strong>${esc(L('Sur ce téléphone'))}</strong>${DP} ${esc(L('tes cercles, ton prénom, ta place de membre dans chacun, et les clés de gestion des cercles que tu gères.'))}</p>
         <p><strong>${esc(L('Dans le cercle'))}</strong>${DP} ${esc(L('ton prénom, ta date d’arrivée, le lien par lequel tu es entré·e et, si tu en as choisi un, ton mot secret sous une forme brouillée que personne ne peut relire. Seule la personne qui gère le cercle voit qui en fait partie ; les autres membres, non.'))}</p>
-        <p><strong>${esc(L('Sur le serveur (alwaysdata, en France)'))}</strong>${DP} ${esc(LN('le nom du cercle et, pour chaque annonce : ce qu’elle dit, son lien et sa photo s’il y en a, un prénom, sa date, et le prénom de qui a répondu. Rien d’autre : ni téléphone, ni adresse. Les photos arrivent réduites et sans position GPS.'))}</p>
+        <p><strong>${esc(L('Sur le serveur (alwaysdata, en France)'))}</strong>${DP} ${esc(LN('le nom du cercle et, pour chaque annonce : ce qu’elle dit, son lien et sa photo s’il y en a, un prénom, sa date, et le prénom de qui a répondu, avec le moyen de le joindre s’il en a laissé un, que seule la personne qui a publié voit. Rien d’autre : ni téléphone ni adresse, sauf ceux qu’on laisse soi-même en répondant. Les photos arrivent réduites et sans position GPS.'))}</p>
         <p><strong>${esc(L('Combien de temps'))}</strong>${DP} ${esc(LN(Lf('une annonce close est effacée tout de suite, photo comprise ; une annonce oubliée s’efface d’elle-même au bout de {0} jours.', duree)))} ${esc(L('Quand tu quittes le cercle, ou si tu en es retiré·e, tout ce qui te concerne est effacé du serveur.'))}</p>
       </div>
 
